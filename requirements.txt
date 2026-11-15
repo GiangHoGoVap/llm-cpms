@@ -1,0 +1,7 @@
+numpy==1.26.4
+matplotlib==3.11.1
+requests==2.34.2
+pymoo==0.6.2
+mealpy==3.0.3
+ortools==9.15.6755
+alns==7.0.0
