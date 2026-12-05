@@ -2,6 +2,7 @@ import copy
 import random
 import numpy as np
 import statistics
+from collections import deque
 
 def run_n_simulations(s, e, m, w, js, d, uncertainty_parameters, n_simulations, uncertainty_source : str = 'worker', processing_times : bool = False, machine_breakdowns : bool = False, worker_unavailabilites : bool = False):
     results = []
@@ -68,18 +69,29 @@ class Graph:
         du = d*(1.0+(wv[2] + random.betavariate(wv[0], wv[1])))
         return du
     
+    def _topological_order(self):
+        indeg = {node: len(node.parents) for node in self.all_nodes}
+        q = deque(node for node in self.all_nodes if indeg[node] == 0)
+        order = []
+        while q:
+            u = q.popleft()
+            order.append(u)
+            for child in u.children:
+                indeg[child] -= 1
+                if indeg[child] == 0:
+                    q.append(child)
+        # Fallback if a rare cycle still exists
+        if len(order) < len(self.all_nodes):
+            seen = set(order)
+            remaining = [n for n in self.all_nodes if n not in seen]
+            remaining.sort(key=lambda n: (n.start, n.end, n.operation))
+            order.extend(remaining)
+        return order
+
     def update(self):
-        open_list = []
-        closed_list = []
-        open_list.extend(self.roots)
         n_changes = 0
-        while len(open_list) > 0:
-            current : Node = open_list.pop(0)
-            closed_list.append(current)
-            for child in current.children:
-                self.add_child(child, open_list, closed_list)
-            change = current.update_values()
-            n_changes += change
+        for current in self._topological_order():
+            n_changes += current.update_values()
         n_ops = len(self.e)
         for i in range(n_ops):
             self.s[i] = self.all_nodes[i].start
@@ -87,20 +99,11 @@ class Graph:
             self.e[i] = self.all_nodes[i].end
         return n_changes
 
-    def simulate_processing_times(self, d, wv, uncertainty_source : str = 'worker'):
-        open_list = []
-        closed_list = []
-        open_list.extend(self.roots)
+    def simulate_processing_times(self, d, wv, uncertainty_source: str = 'worker'):
         changes = 0
-        while len(open_list) > 0:
-            current = open_list.pop(0)
-            closed_list.append(current)
-            for parent in current.parents: # should not be necessary
-                if parent not in closed_list:
-                    print('something went wrong')
-            for child in current.children:
-                self.add_child(child, open_list, closed_list)
-            new_duration = self.real_duration(d[current.operation][current.machine][current.worker], wv[current.worker%len(wv)]) if uncertainty_source == 'worker' else self.real_duration(d[current.operation][current.machine][current.worker], wv[current.machine%len(wv)])
+        for current in self._topological_order():
+            key = current.worker % len(wv) if uncertainty_source == 'worker' else current.machine % len(wv)
+            new_duration = self.real_duration(d[current.operation][current.machine][current.worker], wv[key])
             changes += current.update_time_slot(new_duration)
         return changes + self.update()
 
@@ -334,33 +337,26 @@ class Node:
         self.operation = i
 
     def add_neighbours(self, m, w, js, nodes, i):
-        if i > 0 and js[i-1] == js[i]:
-            self.parents.append(nodes[i-1])
-        if i+1 < len(js) and js[i+1] == js[i]:
-            self.children.append(nodes[i+1])
+        if i > 0 and js[i - 1] == js[i]:
+            self.parents.append(nodes[i - 1])
+        if i + 1 < len(js) and js[i + 1] == js[i]:
+            self.children.append(nodes[i + 1])
+
         on_machine = [j for j in range(len(m)) if m[j] == m[i]]
-        on_machine.sort(key=lambda x: nodes[x].start)
+        on_machine.sort(key=lambda x: (nodes[x].start, nodes[x].end, x))
         mi = on_machine.index(i)
         if mi > 0:
-            idx = mi-1
-            while idx >= 0 and nodes[on_machine[idx]].start == nodes[on_machine[mi]].start:
-                idx-=1
-            if nodes[on_machine[idx]].start != nodes[on_machine[mi]].start:
-                self.parents.append(nodes[on_machine[idx]])
-        if mi+1 < len(on_machine):
-            self.children.append(nodes[on_machine[mi+1]])
+            self.parents.append(nodes[on_machine[mi - 1]])
+        if mi + 1 < len(on_machine):
+            self.children.append(nodes[on_machine[mi + 1]])
+
         same_worker = [j for j in range(len(w)) if w[j] == w[i]]
-        same_worker.sort(key=lambda x: nodes[x].start)
+        same_worker.sort(key=lambda x: (nodes[x].start, nodes[x].end, x))
         wi = same_worker.index(i)
         if wi > 0:
-            idx = wi-1
-            while idx >= 0 and nodes[same_worker[idx]].start == nodes[same_worker[wi]].start:
-                idx-=1
-            if nodes[same_worker[idx]].start != nodes[same_worker[wi]].start:
-
-                self.parents.append(nodes[same_worker[idx]])
-        if wi+1 < len(same_worker):
-            self.children.append(nodes[same_worker[wi+1]])
+            self.parents.append(nodes[same_worker[wi - 1]])
+        if wi + 1 < len(same_worker):
+            self.children.append(nodes[same_worker[wi + 1]])
 
     def update_values(self):
         s = self.start

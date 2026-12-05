@@ -1,6 +1,6 @@
-# FJSSP-W: LLM-CMCP Solver
+# FJSSP-W: LLM-CPMS Solver
 
-This repository accompanies a publication introducing **LLM-CMCP**, an LLM-guided Cooperative Memetic Search algorithm for the Flexible Job Shop Scheduling Problem with Worker Flexibility (FJSSP-W).
+This repository accompanies a research paper introducing **LLM-CPMS**, an LLM-guided Cooperative Memetic Search algorithm for the Flexible Job Shop Scheduling Problem with Worker Flexibility (FJSSP-W).
 
 The implementation builds on the [FJSSP-W-Competition](https://github.com/jrc-rodec/FJSSP-W-Competition) benchmarking environment, reusing its instance-loading, evaluation, and visualization utilities in [`util/`](util/). It extends the original environment with [`main.py`](main.py), a single entry point for running experiments, and a collection of solvers in [`src/`](src/) for comparative evaluation.
 
@@ -8,13 +8,13 @@ The implementation builds on the [FJSSP-W-Competition](https://github.com/jrc-ro
 
 ### Main Algorithm
 
-The proposed LLM-CMCP implementation is located in [`src/llm_cmcp/`](src/llm_cmcp/).
+The proposed LLM-CPMS implementation is located in [`src/llm_cpms/`](src/llm_cpms/).
 
 The implementation is organized into three main modules:
 
 - **`schedule.py`** – Schedule decoding and evaluation, including critical-path analysis.
 - **`operators.py`** – Genetic operators, semantic neighborhoods, and CP-SAT-based Large Neighborhood Search (LNS).
-- **`solver.py`** – LLM-CMCP controller, main search loop, and public API.
+- **`solver.py`** – LLM-CPMS controller, main search loop, and public API.
 
 ### Baselines and Ablations
 
@@ -43,9 +43,9 @@ pip install -r requirements.txt
 
 ### Optional Dependencies
 
-**Ollama (LLM-CMCP controller)**
+**Ollama (LLM-CPMS controller)**
 
-LLM-CMCP can optionally use a locally hosted LLM through [Ollama](https://ollama.com).
+LLM-CPMS can optionally use a locally hosted LLM through [Ollama](https://ollama.com).
 
 Start the Ollama service and download the default model:
 
@@ -57,7 +57,7 @@ ollama pull llama3.2
 If Ollama is unavailable or you want to run the non-LLM ablation, use:
 
 ```bash
---llm-cmcp-no-llm
+--llm-cpms-no-llm
 ```
 
 **LLM4A3C baseline**
@@ -74,23 +74,23 @@ All experiments can be executed through [`main.py`](main.py).
 
 The script loads FJSSP-W or FJSSP benchmark instances, runs the selected solvers, reports per-instance makespans and a MiniZinc-style aggregate score, and generates gap and empirical cumulative distribution function (ECDF) plots.
 
-### Run LLM-CMCP Only
+### Run LLM-CPMS Only
 
 Run the proposed algorithm on a small subset of instances without using an LLM:
 
 ```bash
-python main.py --only-llm-cmcp --max-instances 5 --llm-cmcp-no-llm --no-plot
+python main.py --only-llm-cpms --max-instances 5 --llm-cpms-no-llm --no-plot
 ```
 
-### Run LLM-CMCP with the LLM Controller
+### Run LLM-CPMS with the LLM Controller
 
 This requires Ollama to be running with the configured model available:
 
 ```bash
-python main.py --only-llm-cmcp --max-instances 5
+python main.py --only-llm-cpms --max-instances 5
 ```
 
-### Run LLM-CMCP with All Baselines
+### Run LLM-CPMS with All Baselines
 
 Run the proposed algorithm alongside the available baselines on the full benchmark set:
 
@@ -99,7 +99,7 @@ python main.py \
     --include-alns \
     --include-mealpy \
     --include-ortools \
-    --include-llm-cmcp
+    --include-llm-cpms
 ```
 
 ## Configuration and Ablation Studies
@@ -110,20 +110,20 @@ Run the following command to see all available options:
 python main.py --help
 ```
 
-The LLM-CMCP implementation supports several controller configurations and ablation settings:
+The LLM-CPMS implementation supports several controller configurations and ablation settings:
 
 | Option | Description |
 |---|---|
-| `--llm-cmcp-controller-mode llm` | Use the LLM-based controller |
-| `--llm-cmcp-controller-mode adaptive` | Use the adaptive controller |
-| `--llm-cmcp-controller-mode random` | Use a random controller |
-| `--llm-cmcp-no-cp-lns` | Disable CP-SAT-based Large Neighborhood Search |
-| `--llm-cmcp-no-llm` | Disable LLM calls and run the non-LLM variant |
+| `--llm-cpms-controller-mode llm` | Use the LLM-based controller |
+| `--llm-cpms-controller-mode adaptive` | Use the adaptive controller |
+| `--llm-cpms-controller-mode random` | Use a random controller |
+| `--llm-cpms-no-cp-lns` | Disable CP-SAT-based Large Neighborhood Search |
+| `--llm-cpms-no-llm` | Disable LLM calls and run the non-LLM variant |
 
 For larger FJSSP-W instances, the OR-Tools CP-SAT solver may require a longer time limit to find feasible solutions. This is particularly relevant for instances with many machine-worker combinations. Adjust the `--ortools-time-limit-s` option accordingly.
 
 ## Notes
 
 - The default installation does not require PyTorch unless the LLM4A3C baseline is used.
-- The LLM-CMCP algorithm can run without Ollama using the `--llm-cmcp-no-llm` option.
+- The LLM-CPMS algorithm can run without Ollama using the `--llm-cpms-no-llm` option.
 - For reproducible comparisons, use consistent benchmark instances and computational time limits across solvers.

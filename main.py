@@ -7,7 +7,7 @@ import numpy as np
 
 from src.alns_solver import solve_instance as solve_alns_instance
 from src.llm4a3c_solver import solve_instance as solve_llm4a3c_instance
-from src.llm_cmcp import solve_instance as solve_llm_cmcp_instance
+from src.llm_cpms import solve_instance as solve_llm_cpms_instance
 from src.mealpy_solver import solve_instance as solve_mealpy_instance
 from src.ortools_solver import solve_instance as solve_ortools_instance
 from src.pymoo_solver import solve_instance as solve_pymoo_instance
@@ -104,8 +104,34 @@ def _run_llm4a3c(encoding: Any, args: argparse.Namespace, instance_name: str, se
     return solve_llm4a3c_instance(encoding=encoding, n_iterations=args.llm4a3c_iterations, episodes_per_iteration=args.llm4a3c_episodes, use_llm=not args.llm4a3c_no_llm, ollama_model=args.llm4a3c_ollama_model, ollama_host=args.llm4a3c_ollama_host, seed=seed, instance_name=instance_name).makespan
 
 
-def _run_llm_cmcp(encoding: Any, args: argparse.Namespace, seed: int) -> float:
-    return solve_llm_cmcp_instance(encoding=encoding, n_iterations=args.llm_cmcp_iterations, ea_generations_per_iteration=args.llm_cmcp_generations_per_iteration, pop_size=args.llm_cmcp_pop_size, use_llm=not args.llm_cmcp_no_llm, ollama_model=args.llm_cmcp_ollama_model, ollama_host=args.llm_cmcp_ollama_host, seed=seed, elite_frac=args.llm_cmcp_elite_frac, immigrant_frac=args.llm_cmcp_immigrant_frac, mutation_prob=args.llm_cmcp_mutation_prob, mutation_sigma=args.llm_cmcp_mutation_sigma, local_search_trials=args.llm_cmcp_local_search_trials, use_cp_lns=not args.llm_cmcp_no_cp_lns, cp_lns_time_limit=args.llm_cmcp_cp_lns_time_limit, controller_mode=args.llm_cmcp_controller_mode).makespan
+def _run_llm_cpms(encoding: Any, args: argparse.Namespace, seed: int) -> Any:
+    return solve_llm_cpms_instance(
+        encoding=encoding,
+        n_iterations=args.llm_cpms_iterations,
+        ea_generations_per_iteration=args.llm_cpms_generations_per_iteration,
+        pop_size=args.llm_cpms_pop_size,
+        use_llm=not args.llm_cpms_no_llm,
+        ollama_model=args.llm_cpms_ollama_model,
+        ollama_host=args.llm_cpms_ollama_host,
+        seed=seed,
+        elite_frac=args.llm_cpms_elite_frac,
+        immigrant_frac=args.llm_cpms_immigrant_frac,
+        mutation_prob=args.llm_cpms_mutation_prob,
+        mutation_sigma=args.llm_cpms_mutation_sigma,
+        local_search_trials=args.llm_cpms_local_search_trials,
+        use_cp_lns=not args.llm_cpms_no_cp_lns,
+        cp_lns_time_limit=args.llm_cpms_cp_lns_time_limit,
+        controller_mode=args.llm_cpms_controller_mode,
+        robust=args.llm_cpms_robust,
+        robust_n_simulations=args.llm_cpms_robust_sims,
+        robust_uncertainty_factor=args.llm_cpms_robust_factor,
+        robust_uncertainty_offset=args.llm_cpms_robust_offset,
+        robust_uncertainty_source=args.llm_cpms_robust_source,
+        robust_machine_breakdowns=args.llm_cpms_robust_machine_breakdowns,
+        robust_worker_unavailabilities=args.llm_cpms_robust_worker_unavailabilities,
+        robust_risk_z=args.llm_cpms_robust_risk_z,
+        robust_n_elites=args.llm_cpms_robust_elites,
+    )
 
 
 def run_experiment(instances: dict[str, Any], args: argparse.Namespace, include_greedy: bool) -> dict[str, dict[str, float]]:
@@ -121,8 +147,8 @@ def run_experiment(instances: dict[str, Any], args: argparse.Namespace, include_
         results["ortools"] = {}
     if args.include_llm4a3c:
         results["llm4a3c"] = {}
-    if args.include_llm_cmcp:
-        results["llm_cmcp"] = {}
+    if args.include_llm_cpms:
+        results["llm_cpms"] = {}
     if args.include_mealpy:
         for key in mealpy_keys:
             results[key] = {}
@@ -159,16 +185,34 @@ def run_experiment(instances: dict[str, Any], args: argparse.Namespace, include_
             results["llm4a3c"][instance_name] = best
             print(f"  llm4a3c: {best:.2f}")
 
-        if args.include_llm_cmcp:
-            best = _best_over_runs(args, lambda seed: _run_llm_cmcp(encoding, args, seed))
-            results["llm_cmcp"][instance_name] = best
-            print(f"  llm_cmcp: {best:.2f}")
+        if args.include_llm_cpms:
+            best_res = None
+            best_key = float("inf")
+            for run_idx in range(args.runs):
+                res = _run_llm_cpms(encoding, args, args.seed + run_idx)
+                if args.llm_cpms_robust and res.robust_mean is not None and res.robust_stdev is not None:
+                    key = res.robust_mean + args.llm_cpms_robust_risk_z * res.robust_stdev
+                else:
+                    key = res.makespan
+                if key < best_key:
+                    best_key = key
+                    best_res = res
+
+            results["llm_cpms"][instance_name] = best_res.makespan
+            if args.llm_cpms_robust and best_res.robust_mean is not None:
+                print(
+                    f"  llm_cpms: cmax={best_res.makespan:.2f} | "
+                    f"J_rob={best_key:.2f} (mean={best_res.robust_mean:.2f}, "
+                    f"std={best_res.robust_stdev:.2f}, ratio={best_res.robust_ratio:.3f})"
+                )
+            else:
+                print(f"  llm_cpms: {best_res.makespan:.2f}")
 
     return results
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the LLM-CMCP solver on FJSSP-W/FJSSP benchmarks, optionally against baseline solvers.")
+    parser = argparse.ArgumentParser(description="Run the LLM-CPMS solver on FJSSP-W/FJSSP benchmarks, optionally against baseline solvers.")
     parser.add_argument("--problem-type", type=str, choices=["fjssp", "fjssp-w"], default="fjssp-w", help="Problem type to load.")
     parser.add_argument("--instances-pattern", type=str, default="instances/fjssp-w/*.fjs", help="Glob pattern for FJSSP-W instance files.")
     parser.add_argument("--max-instances", type=int, default=-1, help="Maximum number of instances to run (set -1 for all).")
@@ -177,36 +221,45 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--include-mealpy", action="store_true", help="Include MEALPY optimizers in the comparison.")
     parser.add_argument("--include-ortools", action="store_true", help="Include OR-Tools CP-SAT solver in the comparison.")
     parser.add_argument("--include-llm4a3c", action="store_true", help="Include LLM4A3C solver in the comparison.")
-    parser.add_argument("--include-llm-cmcp", action="store_true", help="Include LLM-CMCP solver in the comparison.")
+    parser.add_argument("--include-llm-cpms", action="store_true", help="Include LLM-CPMS solver in the comparison.")
     parser.add_argument("--only-llm4a3c", action="store_true", help="Run only LLM4A3C (skip greedy, pymoo, ALNS, MEALPY, OR-Tools).")
-    parser.add_argument("--only-llm-cmcp", action="store_true", help="Run only LLM-CMCP (skip greedy, pymoo, ALNS, MEALPY, OR-Tools, LLM4A3C).")
+    parser.add_argument("--only-llm-cpms", action="store_true", help="Run only LLM-CPMS (skip greedy, pymoo, ALNS, MEALPY, OR-Tools, LLM4A3C).")
     parser.add_argument("--n-gen", type=int, default=150, help="Generations per run.")
     parser.add_argument("--pop-size", type=int, default=80, help="Population size.")
     parser.add_argument("--alns-iterations", type=int, default=2000, help="ALNS iterations per run.")
     parser.add_argument("--mealpy-methods", nargs="+", default=["SA", "TS"], help="MEALPY methods to run (supported here: SA, TS, HC).")
     parser.add_argument("--mealpy-epoch", type=int, default=400, help="MEALPY optimizer epochs/iterations.")
     parser.add_argument("--mealpy-pop-size", type=int, default=50, help="MEALPY population size when applicable.")
-    parser.add_argument("--ortools-time-limit-s", type=float, default=30.0, help="OR-Tools CP-SAT time limit in seconds per run.")
+    parser.add_argument("--ortools-time-limit-s", type=float, default=1200.0, help="OR-Tools CP-SAT time limit in seconds per run.")
     parser.add_argument("--ortools-num-workers", type=int, default=8, help="OR-Tools CP-SAT search workers.")
     parser.add_argument("--llm4a3c-iterations", type=int, default=5, help="LLM4A3C closed-loop iterations per run.")
     parser.add_argument("--llm4a3c-episodes", type=int, default=10, help="Episodes per LLM4A3C iteration.")
     parser.add_argument("--llm4a3c-no-llm", action="store_true", help="Use plain A3C baseline (disable LLM refinement) inside LLM4A3C module.")
     parser.add_argument("--llm4a3c-ollama-model", type=str, default="llama3.2", help="Ollama model name for LLM4A3C refinement.")
     parser.add_argument("--llm4a3c-ollama-host", type=str, default="http://localhost:11434", help="Ollama host URL for LLM4A3C refinement.")
-    parser.add_argument("--llm-cmcp-iterations", type=int, default=10, help="Closed-loop iterations for LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-generations-per-iteration", type=int, default=20, help="EA generations per LLM-CMCP iteration.")
-    parser.add_argument("--llm-cmcp-pop-size", type=int, default=80, help="Population size for LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-elite-frac", type=float, default=0.10, help="Fraction of elites retained in LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-immigrant-frac", type=float, default=0.06, help="Fraction of random immigrants in LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-mutation-prob", type=float, default=0.16, help="Mutation probability in LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-mutation-sigma", type=float, default=0.055, help="Gaussian mutation sigma in LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-local-search-trials", type=int, default=8, help="Local refinement trials per elite in LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-no-llm", action="store_true", help="Disable LLM controller for LLM-CMCP (uses adaptive/random controller based on --llm-cmcp-controller-mode).")
-    parser.add_argument("--llm-cmcp-ollama-model", type=str, default="llama3.2", help="Ollama model name for LLM-CMCP controller.")
-    parser.add_argument("--llm-cmcp-ollama-host", type=str, default="http://localhost:11434", help="Ollama host URL for LLM-CMCP controller.")
-    parser.add_argument("--llm-cmcp-no-cp-lns", action="store_true", help="Disable CP-LNS intensification in LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-cp-lns-time-limit", type=float, default=2.0, help="CP-LNS time limit (seconds) per call in LLM-CMCP.")
-    parser.add_argument("--llm-cmcp-controller-mode", type=str, choices=["llm", "adaptive", "random"], default="llm", help="Controller mode for LLM-CMCP.")
+    parser.add_argument("--llm-cpms-iterations", type=int, default=10, help="Closed-loop iterations for LLM-CPMS.")
+    parser.add_argument("--llm-cpms-generations-per-iteration", type=int, default=20, help="EA generations per LLM-CPMS iteration.")
+    parser.add_argument("--llm-cpms-pop-size", type=int, default=80, help="Population size for LLM-CPMS.")
+    parser.add_argument("--llm-cpms-elite-frac", type=float, default=0.10, help="Fraction of elites retained in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-immigrant-frac", type=float, default=0.06, help="Fraction of random immigrants in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-mutation-prob", type=float, default=0.16, help="Mutation probability in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-mutation-sigma", type=float, default=0.055, help="Gaussian mutation sigma in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-local-search-trials", type=int, default=8, help="Local refinement trials per elite in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-no-llm", action="store_true", help="Disable LLM controller for LLM-CPMS (uses adaptive/random controller based on --llm-cpms-controller-mode).")
+    parser.add_argument("--llm-cpms-ollama-model", type=str, default="llama3.2", help="Ollama model name for LLM-CPMS controller.")
+    parser.add_argument("--llm-cpms-ollama-host", type=str, default="http://localhost:11434", help="Ollama host URL for LLM-CPMS controller.")
+    parser.add_argument("--llm-cpms-no-cp-lns", action="store_true", help="Disable CP-LNS intensification in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-cp-lns-time-limit", type=float, default=2.0, help="CP-LNS time limit (seconds) per call in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-controller-mode", type=str, choices=["llm", "adaptive", "random"], default="llm", help="Controller mode for LLM-CPMS.")
+    parser.add_argument("--llm-cpms-robust", action="store_true", help="Enable risk-aware robust selection in LLM-CPMS.")
+    parser.add_argument("--llm-cpms-robust-sims", type=int, default=30, help="Monte-Carlo simulations per elite.")
+    parser.add_argument("--llm-cpms-robust-factor", type=float, default=2.0, help="Uncertainty factor (lower = more severe).")
+    parser.add_argument("--llm-cpms-robust-offset", type=float, default=1.0, help="Uncertainty offset.")
+    parser.add_argument("--llm-cpms-robust-source", type=str, choices=["worker", "machine"], default="worker", help="Primary uncertainty source.")
+    parser.add_argument("--llm-cpms-robust-machine-breakdowns", action="store_true", help="Include machine breakdowns in simulation.")
+    parser.add_argument("--llm-cpms-robust-worker-unavailabilities", action="store_true", help="Include worker unavailabilities in simulation.")
+    parser.add_argument("--llm-cpms-robust-risk-z", type=float, default=1.0, help="Risk-aversion coefficient z in mean + z * stdev.")
+    parser.add_argument("--llm-cpms-robust-elites", type=int, default=5, help="Number of top elites evaluated for robustness per iteration.")
     parser.add_argument("--runs", type=int, default=3, help="Independent runs per algorithm-instance pair; best makespan is kept.")
     parser.add_argument("--seed", type=int, default=1, help="Base random seed.")
     parser.add_argument("--no-plot", action="store_true", help="Skip matplotlib visualization at the end of the run.")
@@ -216,14 +269,14 @@ def parse_args() -> argparse.Namespace:
 def _apply_only_flags(args: argparse.Namespace) -> None:
     if args.only_llm4a3c:
         args.include_llm4a3c = True
-        args.include_llm_cmcp = False
+        args.include_llm_cpms = False
         args.include_alns = False
         args.include_mealpy = False
         args.include_ortools = False
         args.algorithms = []
 
-    if args.only_llm_cmcp:
-        args.include_llm_cmcp = True
+    if args.only_llm_cpms:
+        args.include_llm_cpms = True
         args.include_llm4a3c = False
         args.include_alns = False
         args.include_mealpy = False
@@ -233,7 +286,7 @@ def _apply_only_flags(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = parse_args()
-    include_greedy = not (args.only_llm4a3c or args.only_llm_cmcp)
+    include_greedy = not (args.only_llm4a3c or args.only_llm_cpms)
     _apply_only_flags(args)
 
     instances = load_fjssp_w(bounds={}) if args.problem_type == "fjssp-w" else load_fjssp(bounds={})
